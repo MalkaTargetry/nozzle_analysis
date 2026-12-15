@@ -93,7 +93,7 @@ def estimate_depth_profile(
         row_work = row - bg
 
         y_loc = y_mm[i]
-        is_close_to_nozzle = y_loc <= 0.2
+        is_close_to_nozzle = y_loc <= 0.0
 
         if not is_close_to_nozzle:
             if unwrap_rows:
