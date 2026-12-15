@@ -10,32 +10,32 @@ Python tools and Jupyter notebooks for processing nozzle interferometry data. Th
 .
 ├── config.py                         # Data-directory configuration
 ├── notebooks/
+│   ├── nozzle_142.ipynb              # Slit-analysis workflow
 │   ├── nozzle_153.ipynb              # Notebook analysis workflow
-│   └── nozzle_155.ipynb              # Notebook analysis workflow
+│   ├── nozzle_155.ipynb              # Notebook analysis workflow
+│   └── nozzle_153_3D.ipynb           # 3D phase-map reconstruction workflow
 └── src/
     ├── calibration.py                # Calibration helpers
+    ├── cylindrical_analysis.py       # Cylindrical Abel-inversion and density analysis
     ├── data_analysis.py              # HDF5 file discovery and access facade
-    ├── nozzle_interferometry_analysis.py  # Legacy; reference only
     ├── phase_extraction.py            # Fourier-based phase extraction functions
-    ├── phase_map_generator.py         # Current phase-map generation workflow
     ├── reading_hdf5.py               # HDF5 reader and camera-image decoding
     └── slit_analysis.py               # Phase-map cropping, depth, and density analysis
 ```
 
 ## Processing workflow
 
-The current workflow is centered on `src/phase_map_generator.py`:
+The current workflow is notebook-driven:
 
 1. Place interferometry HDF5 files in a data directory.
 2. Read image data and acquisition metadata with `reading_hdf5.py` and `data_analysis.py`.
-3. Match reference and experiment images by experiment-trigger delay and Parker-valve state.
-4. Detect the nozzle edge and nozzle x-range.
-5. Fourier-filter the interferograms and demodulate them.
-6. Unwrap the phase difference and generate a calibrated phase map.
-7. Export phase maps as `.npy` files with accompanying JSON metadata.
-8. Use `slit_analysis.py` to estimate a depth profile and convert phase into number density.
+3. Select reference and experiment images and match them according to the acquisition metadata.
+4. Detect the nozzle edge and nozzle x-range with `calibration.py`.
+5. Fourier-filter the interferograms and extract a wrapped phase difference with `phase_extraction.py`.
+6. Use `slit_analysis.py` for slit/nozzle depth and density analysis, or `cylindrical_analysis.py` for cylindrical inversion and density analysis.
+7. Save phase maps or derived profiles as NumPy arrays and plots from the notebook workflow.
 
-The lower-level functions in `phase_extraction.py` expose an alternative, smaller Fourier-processing workflow for selecting ROIs and extracting wrapped phase differences.
+The lower-level functions in `phase_extraction.py` provide the Fourier-processing workflow for selecting ROIs, finding the dominant frequency, demodulating the images, and extracting a wrapped phase difference.
 
 ## Requirements
 
@@ -84,8 +84,6 @@ The following subdirectories are created automatically beneath the configured da
 - `density_measurements/` — density-profile results
 - `density_maps/` — generated density maps
 
-For best results, retain the date-based directory structure expected by the phase-map export methods (`YYYY/MM/DD/<interferometry-name>`), because exported phase maps use the date components when constructing output paths.
-
 ## Running the notebooks
 
 Launch Jupyter from the repository root so that imports such as `from src...` resolve correctly:
@@ -98,25 +96,26 @@ jupyter notebook
 
 Open one of the notebooks in `notebooks/` and update its input paths and calibration values for the dataset being processed. The notebooks contain the exploratory, dataset-specific workflow and visual checks.
 
-## Example: generate phase maps from Python
+## Example: extract a wrapped phase map
+
+The HDF5 folder must contain a matched reference and experiment scan. The helper below uses the default ROI unless one is supplied:
 
 ```python
-from src.phase_map_generator import PhaseMapGenerator
+from src import phase_extraction as pe
 
-# The folder should contain paired HDF5 reference and experiment scans.
-generator = PhaseMapGenerator(r"/path/to/YYYY/MM/DD/interferometry_scan")
+folder = r"/path/to/interferometry_scan"
+roi = [1000, 2200, 700, 4000]
 
-output_dir, saved, failed = generator.export_phase_maps_npy_by_delay(
-    out_root=r"/path/to/nozzle-data/phase_maps",
-    interferometry_name="interferometry_scan",
-    overwrite_existing=False,
+_, _, ref_roi, exp_roi = pe.get_interferometry_images(folder, roi=roi)
+ref_fourier = pe.get_fourier(ref_roi)
+exp_fourier = pe.get_fourier(exp_roi)
+frequency = pe.get_dominant_frequency(ref_fourier)
+phase = pe.get_delta_phase_wrapped(
+    ref_fourier,
+    exp_fourier,
+    frequency,
 )
-
-print(f"Output: {output_dir}")
-print(f"Saved: {len(saved)}, failed: {len(failed)}")
 ```
-
-The phase-map generator requires physical scaling. Supply either `px_per_mm` or a physical `nozzle_width_mm` when calling `get_interferometry_phase`, depending on the calibration information available for the dataset.
 
 ## Example: estimate depth and density
 
@@ -166,13 +165,9 @@ Input scans are expected to be HDF5 files containing:
 
 `reading_hdf5.py` decodes the camera payload into NumPy arrays and validates the expected image format.
 
-## Legacy file
-
-`src/nozzle_interferometry_analysis.py` is a **legacy implementation**. It is no longer used by the current workflow and is retained only as a historical/reference record. New analysis should use `phase_map_generator.py`, `phase_extraction.py`, `data_analysis.py`, `reading_hdf5.py`, and `slit_analysis.py` as appropriate.
-
 ## Notes and limitations
 
 - This repository does not currently provide a packaged command-line interface or an automated test suite.
-- Several workflows use interactive Matplotlib plots and Tk folder-selection dialogs, so a graphical session may be required.
+- Several workflows use interactive Matplotlib plots, so a graphical session may be required.
 - The default paths and some notebook parameters are machine- and dataset-specific; update them before running the analysis.
 - Large HDF5 files and generated NumPy phase maps are data artifacts and should generally remain outside version control.
